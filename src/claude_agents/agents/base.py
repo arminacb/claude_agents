@@ -56,7 +56,7 @@ class Agent:
         if self._tools.to_api_schemas():
             kwargs["tools"] = self._tools.to_api_schemas()
         if self._config.adaptive_thinking:
-            kwargs["thinking"] = "adaptive"
+            kwargs["thinking"] = {"type": "adaptive"}
             # kwargs["output_config"] = {"effort": self._config.effort}
         return self._client.messages.create(**kwargs)
 
