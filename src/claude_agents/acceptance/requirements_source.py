@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -21,6 +24,7 @@ class FileRequirementsSource:
         self._path = Path(path)
 
     def fetch(self) -> RequirementsDoc:
+        log.info("fetch: reading requirements from %s", self._path)
         if not self._path.is_file():
             raise FileNotFoundError(f"Requirements file not found: {self._path}")
 
@@ -28,4 +32,5 @@ class FileRequirementsSource:
         if not content.strip():
             raise ValueError(f"Requirements file is empty: {self._path}")
 
+        log.info("fetch: %s (%d chars)", self._path.name, len(content))
         return RequirementsDoc(source_id=self._path.name, content=content)

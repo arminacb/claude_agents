@@ -11,11 +11,14 @@ browser (Playwright, Selenium) could replace this class without the executor cha
 from __future__ import annotations
 
 import html as html_module
+import logging
 import re
 import urllib.parse
 import urllib.request
 from http.cookiejar import CookieJar
 from typing import Protocol
+
+log = logging.getLogger(__name__)
 
 
 class Session(Protocol):
@@ -49,6 +52,9 @@ class WebSession:
         self._fields[self._match_field(target)] = value
 
     def click(self, target: str) -> None:
+        # This HTTP driver has no DOM: it can only submit the first <form> on the page,
+        # so `target` is advisory - any click is treated as "submit that form". A plan
+        # step like click 'Logout' will re-submit the login form, not follow a link.
         if not self._form_action:
             raise RuntimeError(f"click {target!r}: there is no form on {self._url}")
         body = urllib.parse.urlencode(self._fields)
@@ -68,6 +74,7 @@ class WebSession:
     # -- internals ------------------------------------------------------
 
     def _load(self, url: str, data: bytes | None = None) -> None:
+        log.debug("http: %s %s", "POST" if data else "GET", url)
         resp = self._opener.open(urllib.request.Request(url, data=data), timeout=20)
         self._url = resp.geturl()  # geturl() reflects redirects
         self._html = resp.read().decode("utf-8", errors="replace")

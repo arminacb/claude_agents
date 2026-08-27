@@ -122,7 +122,6 @@ class Agent:
                     )
                 )
             except (ToolExecutionError, ToolNotFoundError) as exc:
-                # logger.warning("Tool execution error: %s", exc)
                 results.append(
                     ToolResultBlockParam(
                         type="tool_result",

@@ -14,6 +14,7 @@ the judge isn't confident, the machine shouldn't decide alone - Stage 6 asks a p
 from __future__ import annotations
 
 import enum
+import logging
 from dataclasses import dataclass, field
 
 from typing import Callable
@@ -22,6 +23,8 @@ from claude_agents.acceptance.executor import Trace
 from claude_agents.acceptance.parser import TestCase
 from claude_agents.acceptance.planner import StepAction
 from claude_agents.utils import extract_json
+
+log = logging.getLogger(__name__)
 
 Ask = Callable[[str], str]  # "prompt in, reply out" - real one at the entry point, canned in tests
 
@@ -85,6 +88,7 @@ class OutcomeJudge:
         self._ask = ask
 
     def judge(self, case: TestCase, trace: Trace) -> JudgeVerdict:
+        log.info("verify: asking the model to judge %s", case.id)
         reply = self._ask(
             _PROMPT.format(
                 requirement_text=case.requirement_text,
@@ -95,11 +99,30 @@ class OutcomeJudge:
             )
         )
         raw = extract_json(reply)
-        return JudgeVerdict(
-            verdict=Outcome(str(raw["verdict"]).lower()),
-            confidence=max(0.0, min(1.0, float(raw["confidence"]))),
+        if not isinstance(raw, dict):
+            raise ValueError(f"judge: expected a JSON object, got {type(raw).__name__}")
+
+        try:
+            verdict = Outcome(str(raw["verdict"]).strip().lower())
+        except (KeyError, ValueError):
+            allowed = ", ".join(o.value for o in (Outcome.PASS, Outcome.FAIL, Outcome.UNCLEAR))
+            raise ValueError(f"judge: missing/unknown verdict {raw.get('verdict')!r} (allowed: {allowed})")
+        if verdict is Outcome.ERROR:
+            raise ValueError("judge: 'error' is not a verdict the judge may return")
+
+        try:
+            confidence = float(raw["confidence"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"judge: missing/non-numeric confidence {raw.get('confidence')!r}")
+
+        result = JudgeVerdict(
+            verdict=verdict,
+            confidence=max(0.0, min(1.0, confidence)),
             reason=str(raw.get("reason", "")).strip(),
         )
+        log.info("verify: %s - judge says %s (%.0f%%)",
+                 case.id, result.verdict.value, result.confidence * 100)
+        return result
 
 
 class Verifier:
@@ -108,12 +131,14 @@ class Verifier:
         self._min_confidence = min_confidence
 
     def verify(self, case: TestCase, trace: Trace) -> Verdict:
+        log.info("verify: %s", case.id)
         # 1. Did an interaction step break? Then there's nothing to judge.
         broke = [
             r for r in trace.results
             if not r.ok and r.step.action is not StepAction.ASSERT_TEXT
         ]
         if broke:
+            log.warning("verify: %s - run broke, marking ERROR (needs human)", case.id)
             return Verdict(
                 outcome=Outcome.ERROR,
                 needs_human=True,
@@ -133,6 +158,7 @@ class Verifier:
 
         # 2. Assertions and judge agree, and the judge is confident -> settled.
         if judge.verdict is machine and judge.confidence >= self._min_confidence:
+            log.info("verify: %s - %s (settled, no human needed)", case.id, machine.value)
             return Verdict(machine, needs_human=False, assertions_passed=asserts_ok,
                            judge=judge, notes=notes)
 
@@ -141,5 +167,6 @@ class Verifier:
             notes.append(f"DISAGREEMENT: assertions={machine.value}, judge={judge.verdict.value}")
         if judge.confidence < self._min_confidence:
             notes.append(f"judge confidence below {self._min_confidence:.0%}")
+        log.info("verify: %s - %s (flagged for human review)", case.id, machine.value)
         return Verdict(machine, needs_human=True, assertions_passed=asserts_ok,
                        judge=judge, notes=notes)

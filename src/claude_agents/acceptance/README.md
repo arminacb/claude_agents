@@ -94,6 +94,13 @@ ACCEPTANCE RUN - requirements.md
 It takes ~30–60s (several model calls). The exact wording of the test cases and steps
 varies run to run — that's the model.
 
+Every stage logs one `INFO` line before it starts (`fetch` → `parse` → `plan` → `execute`,
+one line per browser step → `verify` → `review`), so you can watch the run progress
+instead of staring at a silent terminal. Set `LOG_LEVEL=DEBUG` in `.env` to also see each
+HTTP request. `LOG_LEVEL` is read by `examples/lesson_3_acceptance_agent.py`; the library
+modules just log to their own `logging` channels and stay silent until something
+configures the root logger.
+
 ## Step 3 — read `report.md`
 
 Per case it shows: the requirement, every step and whether it worked, the model judge's
@@ -163,7 +170,7 @@ driver (Playwright) would be for. See "Not included" below.
 | 2. parse | `parser.py` | One model call: doc → JSON array → `list[TestCase]`. `extract_json` (in `claude_agents/utils`) recovers the JSON even when the model wraps it in ``` fences or prose. |
 | 3. plan | `planner.py` | One model call per case: `TestCase` → JSON steps → `list[Step]`. Every step's `action` is checked against the `StepAction` enum, so an invented action is rejected here, not mid-run. The base URL is injected so the model can't hallucinate it. |
 | 4. execute | `executor.py`, `web_session.py` | Runs the steps. `WebSession` is the HTTP driver behind a 5-method `Session` interface. A failed *interaction* stops the run; a failed *assertion* is recorded and the run continues. Output is a `Trace`. |
-| 5. verify | `verifier.py` | Combines the literal assertion results with a model judge (`{verdict, confidence, reason}`). If they agree confidently → done. If they disagree or the judge is unsure → keep the concrete verdict but set `needs_human`. A run that broke → `ERROR`, and the judge isn't consulted. |
+| 5. verify | `verifier.py` | Combines the literal assertion results with a model judge (`{verdict, confidence, reason}`). The judge's reply is validated first — an unknown verdict or a non-numeric confidence raises a clear `ValueError` rather than crashing mid-combine. If the two agree confidently → done. If they disagree or the judge is unsure → keep the concrete verdict but set `needs_human`. A run that broke → `ERROR`, and the judge isn't consulted. |
 | — aggregate | `pipeline.py` | Every case's `CaseReport` (case, plan, trace, verdict — no decision yet) is collected into a `RunReport`. This is the point where the *machine's* work is finished. |
 | 6. review | `human_review.py` | One pass over the aggregated report. Per case, `needs_review(policy, verdict)` decides whether to ask a person; `ConsoleReviewer` asks, `AutoReviewer` accepts the machine verdict (unattended runs, tests). Each `Decision` records who decided and whether they overrode, and is attached to its `CaseReport`. |
 | 7. report | `pipeline.py` | `print_summary` / `to_markdown` render the reviewed `RunReport`. |
@@ -233,9 +240,10 @@ Measured on the 3-requirement demo (tokens are per full run; prices per the
 | plan  | 3 | `claude-haiku-4-5` | ~900 | ~560 |
 | judge | 3 | `claude-haiku-4-5` | ~1040 | ~200 |
 
-Around **0.75¢ per run**. On `claude-sonnet-5` with adaptive thinking (the previous
-setup) the same run was **~1.8¢** — so the small model is **~2.4× cheaper here, at
-identical results** (3/3 pass either way).
+Around **0.75¢ per run** (token counts are approximate — they vary with the model's
+wording). On `claude-sonnet-5` with adaptive thinking (the previous setup) the same run
+cost **~1.8¢**, and in the runs we compared both models reached 3/3 pass — so the small
+model was **~2.4× cheaper here at the same result**.
 
 ### Why a small model for these three calls
 

@@ -15,6 +15,7 @@ the-internet.herokuapp.com over plain HTTP, prints a summary, writes report.md.
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -45,6 +46,13 @@ def main() -> None:
     ap.add_argument("--review", choices=[p.value for p in ReviewPolicy], default="when_unsure")
     ap.add_argument("--out", type=Path, default=_HERE.parent / "report.md")
     args = ap.parse_args()
+
+    # Each pipeline stage logs an INFO line before it starts (fetch/parse/plan/execute/
+    # verify/review). Set LOG_LEVEL=DEBUG in .env for per-HTTP-request detail.
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(levelname)-7s %(name)s: %(message)s",
+    )
 
     policy = ReviewPolicy(args.review)
     reviewer = AutoReviewer() if policy is ReviewPolicy.NONE else ConsoleReviewer()

@@ -1,6 +1,7 @@
 """ Stage 7 tests. Whole pipeline, offline: canned ask + FakeSession + a temp requirements file. """
 
 import json
+import logging
 
 from claude_agents.acceptance.human_review import AutoReviewer, ConsoleReviewer, ReviewPolicy
 from claude_agents.acceptance.pipeline import Pipeline, print_summary, to_markdown
@@ -115,6 +116,33 @@ def test_the_whole_run_finishes_before_any_review_happens(tmp_path):
 
     # both cases verified, THEN both reviewed - not interleaved
     assert log == ["verify", "verify", "review", "review"]
+
+
+def test_each_stage_logs_before_it_starts(tmp_path, caplog):
+    pipeline = Pipeline(
+        make_ask("pass"),
+        "https://site.test/login",
+        reviewer=AutoReviewer(),
+        make_session=lambda: FakeSession({"*": "SECURE AREA"}),
+    )
+    with caplog.at_level(logging.INFO, logger="claude_agents.acceptance"):
+        pipeline.run(write_reqs(tmp_path))
+
+    messages = [r.message for r in caplog.records]
+    # one announce line per stage, in pipeline order
+    assert any(m.startswith("fetch:") for m in messages)
+    assert any(m.startswith("parse:") for m in messages)
+    assert any(m.startswith("plan:") for m in messages)
+    assert any(m.startswith("execute: running") for m in messages)
+    assert any(m.startswith("execute: step 1/") for m in messages)  # per-step, before it runs
+    assert any(m.startswith("verify:") for m in messages)
+    assert any(m.startswith("review:") for m in messages)
+
+    order = [m.split(":")[0] for m in messages if m.split(":")[0] in
+             {"fetch", "parse", "plan", "execute", "verify", "review"}]
+    assert order.index("fetch") < order.index("parse") < order.index("plan")
+    assert order.index("plan") < order.index("execute") < order.index("verify")
+    assert order.index("verify") < order.index("review")
 
 
 def test_reports_render(tmp_path):

@@ -9,6 +9,7 @@ leak into the next.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Callable
 
@@ -25,6 +26,8 @@ from claude_agents.acceptance.planner import ActionPlanner, Step
 from claude_agents.acceptance.requirements_source import FileRequirementsSource
 from claude_agents.acceptance.verifier import OutcomeJudge, Outcome, Verdict, Verifier
 from claude_agents.acceptance.web_session import Session, WebSession
+
+log = logging.getLogger(__name__)
 
 _AUTO = AutoReviewer()  # used for cases the policy says not to review
 
@@ -79,12 +82,20 @@ class Pipeline:
         self._make_session = make_session
 
     def run(self, source: FileRequirementsSource) -> RunReport:
+        log.info("run: starting acceptance pipeline")
         doc = source.fetch()
         cases = self._parser.parse(doc)
 
-        report = RunReport(doc.source_id, [self._run_case(c) for c in cases])
+        cases_reports = []
+        for i, case in enumerate(cases, 1):
+            log.info("run: case %d/%d - %s", i, len(cases), case.id)
+            cases_reports.append(self._run_case(case))
+
+        report = RunReport(doc.source_id, cases_reports)
+        log.info("aggregate: %d case(s) run; totals=%s", len(report.cases), report.totals)
 
         self._review(report)  # one human pass over the finished run
+        log.info("run: done - %s", "PASS" if report.passed else "FAIL")
         return report
 
     def _run_case(self, case: TestCase) -> CaseReport:
@@ -94,8 +105,15 @@ class Pipeline:
         return CaseReport(case, steps, trace, verdict)
 
     def _review(self, report: RunReport) -> None:
+        flagged = [c for c in report.cases if needs_review(self._policy, c.verdict)]
+        log.info("review: one pass over %d case(s); %d need a human (policy=%s)",
+                 len(report.cases), len(flagged), self._policy.value)
         for c in report.cases:
-            reviewer = self._reviewer if needs_review(self._policy, c.verdict) else _AUTO
+            ask_human = needs_review(self._policy, c.verdict)
+            reviewer = self._reviewer if ask_human else _AUTO
+            if ask_human:
+                log.info("review: asking human about %s (machine says %s)",
+                         c.case.id, c.verdict.outcome.value)
             c.decision = reviewer.review(c.case, c.trace, c.verdict)
 
 

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 from claude_agents.acceptance.planner import Step, StepAction
 from claude_agents.acceptance.web_session import Session
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -34,13 +37,21 @@ class Executor:
         self._session = session
 
     def run(self, steps: list[Step]) -> Trace:
+        log.info("execute: running %d step(s)", len(steps))
         trace = Trace()
-        for step in steps:
+        for i, step in enumerate(steps, 1):
+            value = f" = {step.value!r}" if step.value else ""
+            log.info("execute: step %d/%d %s %r%s", i, len(steps),
+                     step.action.value, step.target, value)
             result = self._run_step(step)
+            log.debug("execute: step %d/%d -> %s (%s)", i, len(steps),
+                      "ok" if result.ok else "FAIL", result.detail)
             trace.results.append(result)
             # A broken interaction step makes the rest meaningless -> stop.
             # A failed assertion is a real finding -> keep checking the others.
             if not result.ok and step.action is not StepAction.ASSERT_TEXT:
+                log.warning("execute: stopping early - %s step failed: %s",
+                            step.action.value, result.detail)
                 break
 
         trace.final_url = self._session.current_url()

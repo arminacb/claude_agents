@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Callable
 
 from claude_agents.acceptance.requirements_source import RequirementsDoc
 from claude_agents.utils import extract_json
+
+log = logging.getLogger(__name__)
 
 # "Ask the model a question, get its reply." The entry point supplies the real thing
 # (an Agent call); tests supply a canned string.
@@ -45,13 +48,14 @@ class RequirementsParser:
         self._ask = ask
 
     def parse(self, doc: RequirementsDoc) -> list[TestCase]:
+        log.info("parse: asking the model to break %r into test cases", doc.source_id)
         reply = self._ask(_PROMPT.format(content=doc.content))
 
         raw_cases = extract_json(reply)
         if not isinstance(raw_cases, list):
             raise ValueError(f"expected a JSON array of test cases, got {type(raw_cases).__name__}")
 
-        return [
+        cases = [
             TestCase(
                 id=item["id"],
                 title=item["title"],
@@ -60,3 +64,5 @@ class RequirementsParser:
             )
             for item in raw_cases
         ]
+        log.info("parse: got %d test case(s): %s", len(cases), ", ".join(c.id for c in cases))
+        return cases

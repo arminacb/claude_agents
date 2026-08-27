@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from claude_agents.acceptance.executor import StepResult, Trace
 from claude_agents.acceptance.parser import TestCase
 from claude_agents.acceptance.planner import Step, StepAction
@@ -44,6 +46,20 @@ def test_low_judge_confidence_flags_for_human_even_when_they_agree():
     v = verifier("pass", 0.3).verify(CASE, trace_with_assertion(True))
     assert v.outcome is Outcome.PASS
     assert v.needs_human is True
+
+
+@pytest.mark.parametrize("reply", [
+    '{"confidence": 0.9, "reason": "x"}',            # no verdict
+    '{"verdict": "maybe", "confidence": 0.9}',       # unknown verdict
+    '{"verdict": "error", "confidence": 0.9}',       # not a verdict the judge may give
+    '{"verdict": "pass", "confidence": "high"}',     # non-numeric confidence
+    '{"verdict": "pass"}',                           # no confidence
+    '["pass", 0.9]',                                 # not an object
+])
+def test_malformed_judge_reply_raises_a_clear_valueerror(reply):
+    judge = OutcomeJudge(ask=lambda _p: reply)
+    with pytest.raises(ValueError):
+        judge.judge(CASE, trace_with_assertion(True))
 
 
 def test_broken_interaction_step_is_error_and_judge_is_not_called():

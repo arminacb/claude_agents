@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import enum
+import logging
 from dataclasses import dataclass
 from typing import Callable
 
 from claude_agents.acceptance.parser import TestCase
 from claude_agents.utils import extract_json
+
+log = logging.getLogger(__name__)
 
 Ask = Callable[[str], str]  # "prompt in, reply out" - real one at the entry point, canned in tests
 
@@ -69,6 +72,7 @@ class ActionPlanner:
         self._base_url = base_url
 
     def plan(self, case: TestCase) -> list[Step]:
+        log.info("plan: %s - %s", case.id, case.title)
         reply = self._ask(
             _PROMPT.format(
                 base_url=self._base_url,
@@ -98,4 +102,6 @@ class ActionPlanner:
                 raise ValueError(f"step {i}: '{action.value}' step has an empty target")
 
             steps.append(Step(action=action, target=target, value=item.get("value")))
+
+        log.info("plan: %s - %d step(s)", case.id, len(steps))
         return steps

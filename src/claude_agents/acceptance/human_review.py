@@ -12,12 +12,15 @@ Two reviewers with the same shape (a ``HumanReviewer``):
 from __future__ import annotations
 
 import enum
+import logging
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from claude_agents.acceptance.executor import Trace
 from claude_agents.acceptance.parser import TestCase
 from claude_agents.acceptance.verifier import Outcome, Verdict
+
+log = logging.getLogger(__name__)
 
 
 class ReviewPolicy(str, enum.Enum):
@@ -81,6 +84,8 @@ class ConsoleReviewer:
 
     def _override(self, verdict: Verdict, outcome: Outcome) -> Decision:
         note = self._input("  why? (optional) > ").strip()
+        if outcome is not verdict.outcome:
+            log.info("review: human overrode %s -> %s", verdict.outcome.value, outcome.value)
         return Decision(
             outcome,
             by="human",
