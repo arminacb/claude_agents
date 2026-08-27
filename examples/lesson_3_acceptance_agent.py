@@ -19,9 +19,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from claude_agents.acceptance.human_review import AutoReviewer, ConsoleReviewer, ReviewPolicy
 from claude_agents.acceptance.pipeline import Pipeline, print_summary, to_markdown
 from claude_agents.acceptance.requirements_source import FileRequirementsSource
-from claude_agents.acceptance.human_review import AutoReviewer, ConsoleReviewer, ReviewPolicy
+from claude_agents.agents.base import Agent
 from claude_agents.client import get_client
 from claude_agents.config import Config
 
@@ -42,9 +43,13 @@ def main() -> None:
     reviewer = AutoReviewer() if policy is ReviewPolicy.NONE else ConsoleReviewer()
 
     config = Config.from_env()
-    pipeline = Pipeline(
-        get_client(config), config, _BASE_URL, reviewer=reviewer, policy=policy
-    )
+    client = get_client(config)
+
+    # This is the real "ask": a fresh, historyless Agent call per prompt.
+    def ask(prompt: str) -> str:
+        return Agent(client, config).think(prompt)
+
+    pipeline = Pipeline(ask, _BASE_URL, reviewer=reviewer, policy=policy)
 
     report = pipeline.run(FileRequirementsSource(_REQUIREMENTS))
 

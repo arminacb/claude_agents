@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-
-from anthropic import Anthropic
+from typing import Callable
 
 from claude_agents.acceptance.parser import TestCase
-from claude_agents.agents.base import Agent
-from claude_agents.config import Config
 from claude_agents.utils import extract_json
+
+Ask = Callable[[str], str]  # "prompt in, reply out" - real one at the entry point, canned in tests
 
 
 class StepAction(str, enum.Enum):
@@ -65,14 +64,12 @@ expected outcome: {expected_outcome}
 
 
 class ActionPlanner:
-    def __init__(self, client: Anthropic, config: Config, base_url: str) -> None:
-        self._client = client
-        self._config = config
+    def __init__(self, ask: Ask, base_url: str) -> None:
+        self._ask = ask
         self._base_url = base_url
 
     def plan(self, case: TestCase) -> list[Step]:
-        agent = Agent(self._client, self._config)
-        reply = agent.think(
+        reply = self._ask(
             _PROMPT.format(
                 base_url=self._base_url,
                 actions=_ACTIONS,

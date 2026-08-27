@@ -99,7 +99,7 @@ class TestCallApi:
             model=config.model,
             max_tokens=config.max_tokens,
             messages=agent.messages,
-            thinking="adaptive",
+            thinking={"type": "adaptive"},
         )
 
     def test_includes_system_prompt_and_tools_when_set(self, config: Config) -> None:

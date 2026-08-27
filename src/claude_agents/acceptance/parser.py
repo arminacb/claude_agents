@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-from anthropic import Anthropic
+from typing import Callable
 
 from claude_agents.acceptance.requirements_source import RequirementsDoc
-from claude_agents.agents.base import Agent
-from claude_agents.config import Config
 from claude_agents.utils import extract_json
+
+# "Ask the model a question, get its reply." The entry point supplies the real thing
+# (an Agent call); tests supply a canned string.
+Ask = Callable[[str], str]
 
 
 @dataclass
 class TestCase:
+    __test__ = False  # tell pytest this "Test*" class is not a test to collect
+
     id: str                 # short slug, e.g. "successful-login"
     title: str              # one human-readable line
     requirement_text: str   # the exact criterion being verified
@@ -38,13 +41,11 @@ Return ONLY the JSON array, nothing else.
 
 
 class RequirementsParser:
-    def __init__(self, client: Anthropic, config: Config) -> None:
-        self._client = client
-        self._config = config
+    def __init__(self, ask: Ask) -> None:
+        self._ask = ask
 
     def parse(self, doc: RequirementsDoc) -> list[TestCase]:
-        agent = Agent(self._client, self._config)  # fresh agent = no shared history
-        reply = agent.think(_PROMPT.format(content=doc.content))
+        reply = self._ask(_PROMPT.format(content=doc.content))
 
         raw_cases = extract_json(reply)
         if not isinstance(raw_cases, list):

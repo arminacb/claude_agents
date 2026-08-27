@@ -16,14 +16,14 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field
 
-from anthropic import Anthropic
+from typing import Callable
 
 from claude_agents.acceptance.executor import Trace
 from claude_agents.acceptance.parser import TestCase
 from claude_agents.acceptance.planner import StepAction
-from claude_agents.agents.base import Agent
-from claude_agents.config import Config
 from claude_agents.utils import extract_json
+
+Ask = Callable[[str], str]  # "prompt in, reply out" - real one at the entry point, canned in tests
 
 
 class Outcome(str, enum.Enum):
@@ -75,18 +75,17 @@ def _render_steps(trace: Trace) -> str:
     lines = []
     for r in trace.results:
         value = f" = {r.step.value!r}" if r.step.value else ""
-        lines.append(f"  [{'ok' if r.ok else 'FAIL'}] {r.step.action.value} {r.step.target!r}{value} -> {r.detail}")
+        mark = "ok" if r.ok else "FAIL"
+        lines.append(f"  [{mark}] {r.step.action.value} {r.step.target!r}{value} -> {r.detail}")
     return "\n".join(lines)
 
 
 class OutcomeJudge:
-    def __init__(self, client: Anthropic, config: Config) -> None:
-        self._client = client
-        self._config = config
+    def __init__(self, ask: Ask) -> None:
+        self._ask = ask
 
     def judge(self, case: TestCase, trace: Trace) -> JudgeVerdict:
-        agent = Agent(self._client, self._config)
-        reply = agent.think(
+        reply = self._ask(
             _PROMPT.format(
                 requirement_text=case.requirement_text,
                 expected_outcome=case.expected_outcome,

@@ -10,12 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from anthropic import Anthropic
-
 from claude_agents.acceptance.executor import Executor, Trace
-from claude_agents.acceptance.parser import RequirementsParser, TestCase
-from claude_agents.acceptance.planner import ActionPlanner, Step
-from claude_agents.acceptance.requirements_source import FileRequirementsSource
 from claude_agents.acceptance.human_review import (
     AutoReviewer,
     Decision,
@@ -23,9 +18,11 @@ from claude_agents.acceptance.human_review import (
     ReviewPolicy,
     needs_review,
 )
+from claude_agents.acceptance.parser import Ask, RequirementsParser, TestCase
+from claude_agents.acceptance.planner import ActionPlanner, Step
+from claude_agents.acceptance.requirements_source import FileRequirementsSource
 from claude_agents.acceptance.verifier import OutcomeJudge, Outcome, Verdict, Verifier
 from claude_agents.acceptance.web_session import WebSession
-from claude_agents.config import Config
 
 _AUTO = AutoReviewer()  # used for cases the policy says not to review
 
@@ -64,17 +61,16 @@ class RunReport:
 class Pipeline:
     def __init__(
         self,
-        client: Anthropic,
-        config: Config,
+        ask: Ask,
         base_url: str,
         *,
         reviewer: HumanReviewer | None = None,
         policy: ReviewPolicy = ReviewPolicy.WHEN_UNSURE,
         make_session: Callable[[], WebSession] = WebSession,
     ) -> None:
-        self._parser = RequirementsParser(client, config)
-        self._planner = ActionPlanner(client, config, base_url)
-        self._verifier = Verifier(OutcomeJudge(client, config))
+        self._parser = RequirementsParser(ask)
+        self._planner = ActionPlanner(ask, base_url)
+        self._verifier = Verifier(OutcomeJudge(ask))
         self._reviewer = reviewer or AutoReviewer()
         self._policy = policy
         self._make_session = make_session
@@ -131,7 +127,8 @@ def to_markdown(report: RunReport) -> str:
         lines += ["", f"## {c.case.id} - {c.outcome.value}", "", f"> {c.case.requirement_text}", ""]
         for r in c.trace.results:
             v = f" = {r.step.value!r}" if r.step.value else ""
-            lines.append(f"- [{'ok' if r.ok else 'FAIL'}] {r.step.action.value} `{r.step.target}`{v}")
+            mark = "ok" if r.ok else "FAIL"
+            lines.append(f"- [{mark}] {r.step.action.value} `{r.step.target}`{v}")
         if c.verdict.judge:
             j = c.verdict.judge
             lines += ["", f"judge: {j.verdict.value} ({j.confidence:.0%}) - {j.reason}"]
