@@ -249,9 +249,6 @@ that pass. This keeps unattended runs (`--review none`, CI) genuinely unattended
 a scheduled "run overnight, review the report in the morning" model. The trade-off: you
 can't watch a case get decided the moment it finishes.
 
-All three of these would be worth revisiting with the Playwright executor from the
-`lesson-3-reference` branch, where an execution is slow and flaky enough that catching a
-bad plan early, and retrying, both pay for themselves.
 
 ## Cost
 
@@ -335,7 +332,7 @@ And it costs you:
 - **fragility** — one malformed step in case 3 can lose the whole batch, where today it
   only loses that case
 - **re-plan granularity** — regenerating one bad plan means regenerating all of them
-  (matters once retry exists — see the reference branch)
+  (matters once retry exists)
 - `TestCase`s stop being a clean, cacheable, inspectable artifact
 
 The model swap is a bigger lever (~2.5× measured vs ~1.1× estimated) with none of that.
@@ -350,8 +347,7 @@ plans** — one call for all cases' steps — which keeps parse and plan as sepa
 
 ## Not included
 
-Deliberately left out to keep the pipeline's shape clear. A fuller version lives on the
-`lesson-3-reference` branch:
+Deliberately left out to keep the pipeline's shape clear:
 
 - retry with backoff when a network action flakes
 - a real headless browser (Playwright) with element resolution, for JS apps
