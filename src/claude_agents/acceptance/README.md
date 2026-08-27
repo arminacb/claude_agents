@@ -1,5 +1,22 @@
 # Acceptance-test pipeline
 
+## TL;DR
+
+```bash
+pip install -e ".[dev]"                                        # from the repo root
+pytest tests/claude_agents/test_acceptance -q                  # verify the logic, no API key
+
+cp .env.example .env                                           # set ANTHROPIC_API_KEY=sk-ant-...
+python examples/lesson_3_acceptance_agent.py --review none     # run the demo, writes report.md
+```
+
+The demo reads 3 login requirements from `examples/acceptance_demo/requirements.md`, tests
+them against `the-internet.herokuapp.com`, and writes `report.md`. ~30–60s, under 1¢.
+Point it at your own site by editing that file and `_BASE_URL` in the lesson script — see
+[Point it at your own requirements](#point-it-at-your-own-requirements).
+
+---
+
 Reads acceptance requirements written in plain English, drives a website to test each one,
 and produces a report. An LLM does three specific jobs — turning prose into test cases,
 turning a test case into browser steps, and judging whether the result actually met the

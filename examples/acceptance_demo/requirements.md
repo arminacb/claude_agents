@@ -14,3 +14,7 @@ A user who submits a username that is not registered is shown the message
 ## AC-3: Wrong password is rejected
 A registered user who submits the wrong password is shown the message
 "Your password is invalid!" and is not logged in.
+
+## AC-4: The secure area greets the user by name
+After logging in, the secure area page greets the user by name, for example
+"Welcome, tomsmith".
