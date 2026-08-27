@@ -36,6 +36,8 @@ and writes `report.md`.
 python examples/lesson_3_acceptance_agent.py --review none   # never stop for input
 ```
 
+**Full walkthrough and internals:** [`src/claude_agents/acceptance/README.md`](src/claude_agents/acceptance/README.md)
+
 ## Tests
 
 ```bash
