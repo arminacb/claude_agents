@@ -22,12 +22,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from claude_agents.acceptance.cost import CostMeter, MeteredAsk
 from claude_agents.acceptance.human_review import AutoReviewer, ConsoleReviewer, ReviewPolicy
 from claude_agents.acceptance.pipeline import Pipeline, print_summary, to_markdown
 from claude_agents.acceptance.requirements_source import FileRequirementsSource
 from claude_agents.agents.base import Agent
 from claude_agents.client import get_client
 from claude_agents.config import Config
+from claude_agents.usage import Usage
 
 load_dotenv()
 
@@ -36,9 +38,28 @@ _REQUIREMENTS = _HERE / "acceptance_demo" / "requirements.md"
 _BASE_URL = "https://the-internet.herokuapp.com/login"
 
 # The three pipeline calls (parse / plan / judge) are structured-output tasks, not hard
-# reasoning - a small model does them well and ~2.4x cheaper. See the "Cost" section of
+# reasoning, so they run on a small model. The demo prints what the run actually cost
+# (real token counts from the API) - see the "Cost" section of
 # src/claude_agents/acceptance/README.md. Override with ACCEPTANCE_MODEL in .env.
 _PIPELINE_MODEL = os.environ.get("ACCEPTANCE_MODEL", "claude-haiku-4-5")
+
+
+class AgentAsk:
+    """The real 'ask': a fresh, historyless Agent call per prompt.
+
+    Exposes ``.usage`` for the most recent call so a MeteredAsk can price it.
+    """
+
+    def __init__(self, client, config: Config) -> None:
+        self._client = client
+        self._config = config
+        self.usage = Usage()
+
+    def __call__(self, prompt: str) -> str:
+        agent = Agent(self._client, self._config)
+        reply = agent.think(prompt)
+        self.usage = agent.usage
+        return reply
 
 
 def main() -> None:
@@ -63,16 +84,26 @@ def main() -> None:
     # Small model, thinking off - these calls just emit JSON.
     pipeline_config = replace(config, model=_PIPELINE_MODEL, adaptive_thinking=False)
 
-    # This is the real "ask": a fresh, historyless Agent call per prompt.
-    def ask(prompt: str) -> str:
-        return Agent(client, pipeline_config).think(prompt)
-
-    pipeline = Pipeline(ask, _BASE_URL, reviewer=reviewer, policy=policy)
+    ask = AgentAsk(client, pipeline_config)
+    meter = CostMeter(pipeline_config.model)
+    pipeline = Pipeline(
+        ask,
+        _BASE_URL,
+        parse_ask=MeteredAsk(ask, "parse", meter),
+        plan_ask=MeteredAsk(ask, "plan", meter),
+        judge_ask=MeteredAsk(ask, "judge", meter),
+        reviewer=reviewer,
+        policy=policy,
+    )
 
     report = pipeline.run(FileRequirementsSource(_REQUIREMENTS))
 
     print_summary(report)
-    args.out.write_text(to_markdown(report), encoding="utf-8")
+    cost_table = meter.render()
+    print(f"\nCOST - {pipeline_config.model} (list price, this run)\n{cost_table}")
+
+    md = to_markdown(report) + f"\n## Cost - {pipeline_config.model}\n\n{cost_table}\n"
+    args.out.write_text(md, encoding="utf-8")
     print(f"\nwrote {args.out}")
 
 

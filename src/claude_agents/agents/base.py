@@ -20,6 +20,7 @@ from claude_agents.exceptions import (
     ToolNotFoundError,
 )
 from claude_agents.tools.registry import ToolRegistry
+from claude_agents.usage import Usage, usage_of
 
 
 class Agent:
@@ -41,6 +42,9 @@ class Agent:
         self._tools = tools or ToolRegistry()
         self._system_prompt = system_prompt
         self.messages: list[MessageParam] = []
+        # Cumulative token usage across every API call this agent makes (one call for a
+        # plain answer, more once tools loop). Callers read it to attribute cost.
+        self.usage = Usage()
 
     def _call_api(self) -> Message:
         """
@@ -71,6 +75,7 @@ class Agent:
         self._add_user_message(user_input)
         for iteration in range(self._config.max_agent_iterations):
             response = self._call_api()
+            self.usage += usage_of(response)
             self._add_assistant_message(response.content)
 
             if response.stop_reason != "tool_use":

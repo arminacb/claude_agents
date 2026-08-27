@@ -10,8 +10,11 @@ cp .env.example .env                                           # set ANTHROPIC_A
 python examples/lesson_3_acceptance_agent.py --review none     # run the demo, writes report.md
 ```
 
-The demo reads 3 login requirements from `examples/acceptance_demo/requirements.md`, tests
-them against `the-internet.herokuapp.com`, and writes `report.md`. ~30–60s, under 1¢.
+The demo reads 4 login requirements from `examples/acceptance_demo/requirements.md`, tests
+them against `the-internet.herokuapp.com`, and writes `report.md`. ~40–90s, ~1¢.
+One of the four (AC-4, "greet the user by name") is a requirement the demo site does
+*not* meet — it's there to show a real FAIL, so the demo's overall result is FAIL by
+design.
 Point it at your own site by editing that file and `_BASE_URL` in the lesson script — see
 [Point it at your own requirements](#point-it-at-your-own-requirements).
 
@@ -90,7 +93,7 @@ python examples/lesson_3_acceptance_agent.py --review none
 
 This:
 
-1. reads `examples/acceptance_demo/requirements.md` (3 login requirements),
+1. reads `examples/acceptance_demo/requirements.md` (4 login requirements),
 2. asks the model to break it into test cases,
 3. for each case, asks the model to plan browser steps, runs them against
    `https://the-internet.herokuapp.com/login`, checks the literal assertions, asks the
@@ -101,15 +104,17 @@ Expected output:
 
 ```
 ACCEPTANCE RUN - requirements.md
-  PASS    successful-login - Successful login with valid credentials
-  PASS    invalid-username-rejected - Unknown username is rejected
-  PASS    invalid-password-rejected - Wrong password is rejected for a registered user
-  3/3 passed   (0 failed, 0 error, 0 human overrides)
-  RESULT: PASS
+  PASS    successful-login - User with valid credentials is logged in successfully
+  PASS    unknown-username-rejected - Login is rejected for unregistered username
+  PASS    wrong-password-rejected - Login is rejected for incorrect password
+  FAIL    secure-area-greets-user-by-name - Secure area page displays personalized greeting
+  3/4 passed   (1 failed, 0 error, 0 human overrides)
+  RESULT: FAIL
 ```
 
-It takes ~30–60s (several model calls). The exact wording of the test cases and steps
-varies run to run — that's the model.
+The FAIL on the last case is expected — see the note above. It takes ~40–90s (nine model
+calls on the 4-case demo). The exact wording of the test cases and steps varies run to
+run — that's the model.
 
 Every stage logs one `INFO` line before it starts (`fetch` → `parse` → `plan` → `execute`,
 one line per browser step → `verify` → `review`), so you can watch the run progress
@@ -161,7 +166,8 @@ final url:    https://the-internet.herokuapp.com/secure
 
 Press `a` (or Enter) to accept, `p`/`f` to override. The default policy
 (`--review when_unsure`) only surfaces a case when the literal assertions and the model
-judge **disagree**, or the judge isn't confident — so on a clean run it asks you nothing.
+judge **disagree**, or the judge isn't confident — so on the demo it usually asks you
+nothing, even though AC-4 fails (the assertions and the judge agree it failed).
 `--review none` skips review entirely (the machine verdict stands).
 
 ## Point it at your own requirements
@@ -198,7 +204,9 @@ Three things that touch the outside world are passed in as parameters rather tha
 inside the stages, which is what makes the whole thing testable offline:
 
 - **`ask: Callable[[str], str]`** — "prompt in, reply out". The entry point supplies a real
-  Agent call; tests supply a canned string.
+  Agent call; tests supply a canned string. `Pipeline` also takes optional per-stage
+  `parse_ask` / `plan_ask` / `judge_ask`; the demo passes a `MeteredAsk` for each so it
+  can report what every stage cost (see [Cost](#cost)).
 - **`Session` Protocol** — `WebSession` is one implementation; tests use a `FakeSession`; a
   Playwright wrapper would be a third.
 - **`HumanReviewer` Protocol** with `input_fn` on `ConsoleReviewer` — tests feed canned
@@ -247,20 +255,59 @@ bad plan early, and retrying, both pay for themselves.
 
 ## Cost
 
-Measured on the 3-requirement demo (tokens are per full run; prices per the
-[model table](https://docs.claude.com/en/docs/about-claude/models), cached in the
-`claude-api` skill):
+**How these numbers are produced.** Every run prints a cost table. `MeteredAsk`
+(`cost.py`) wraps each of the three model seams and, after every call, reads the real
+`usage` off the API response — `input_tokens` / `output_tokens`, no estimation —
+and adds it to a per-stage `CostMeter`. Dollars come from the list prices in
+[`claude_agents/usage.py`](../usage.py) (`$1 / $5` per 1M in/out for
+`claude-haiku-4-5`, captured 2026-08-27 from the
+[model table](https://docs.claude.com/en/docs/about-claude/models); list price, no
+batch discount, no caching in this pipeline). Run it yourself:
 
-| stage | calls | model | in tok | out tok |
+```bash
+python examples/lesson_3_acceptance_agent.py --review none
+```
+
+One measured run of the 4-case demo on `claude-haiku-4-5` (thinking off — these calls
+just emit JSON):
+
+| stage | calls | in tok | out tok | cost |
 | --- | --- | --- | --- | --- |
-| parse | 1 | `claude-haiku-4-5` | ~280 | ~310 |
-| plan  | 3 | `claude-haiku-4-5` | ~900 | ~560 |
-| judge | 3 | `claude-haiku-4-5` | ~1040 | ~200 |
+| parse | 1 | 317  | 399 | $0.0023 |
+| plan  | 4 | 1184 | 732 | $0.0048 |
+| judge | 4 | 1352 | 265 | $0.0027 |
+| **total** | 9 | 2853 | 1396 | **$0.0098** |
 
-Around **0.75¢ per run** (token counts are approximate — they vary with the model's
-wording). On `claude-sonnet-5` with adaptive thinking (the previous setup) the same run
-cost **~1.8¢**, and in the runs we compared both models reached 3/3 pass — so the small
-model was **~2.4× cheaper here at the same result**.
+So **~1¢ per run**. Token counts vary ±a few percent run to run with the model's
+wording; two back-to-back runs came in at $0.0099 each.
+
+### Is the small model actually cheaper — and does it cost quality?
+
+Same demo, same prompts, `--review none`, two runs per config:
+
+| config | in / out tok | cost/run | case outcomes |
+| --- | --- | --- | --- |
+| `claude-haiku-4-5`, thinking off | ~2890 / ~1405 | **$0.0099** | 3 pass, AC-4 fail |
+| `claude-sonnet-5`, thinking off | ~4180 / ~1660 | $0.0250 | 3 pass, AC-4 fail |
+| `claude-sonnet-5`, adaptive thinking | ~4210 / ~1725 | $0.0257 | 3 pass, AC-4 fail |
+
+**~2.5× cheaper** than `claude-sonnet-5`. Two things drive that, and neither is
+"the big model thinks a lot":
+
+- **Price:** `claude-sonnet-5` is $2 / $10 per 1M — 2× `claude-haiku-4-5` on both
+  input and output.
+- **Tokenizer:** `claude-sonnet-5` counts ~1.4× more tokens for the *identical*
+  prompts (~4180 vs ~2890 input) — a newer tokenizer, not more work.
+- **Adaptive thinking is not a factor here:** turning it on raised the
+  `claude-sonnet-5` cost by ~3% ($0.0250 → $0.0257). On structured-output prompts
+  the model barely thinks. (An earlier version of this note guessed the previous
+  Sonnet-5-with-thinking setup cost ~1.8¢ and the swap saved ~2.4×; the ratio was
+  close but the reasoning — "thinking made it expensive" — was wrong.)
+
+**Quality:** across all 6 runs above, every config produced the same four case
+verdicts (including correctly failing AC-4). That's reassuring but it's a weak test —
+4 easy login cases, 2 runs each, no labelled gold set. Treat "no quality loss" as
+"nothing broke in a handful of runs", not a measured equivalence.
 
 ### Why a small model for these three calls
 
@@ -278,7 +325,10 @@ Set with `ACCEPTANCE_MODEL` in `.env` (default `claude-haiku-4-5`).
 
 A reasonable-sounding cost idea: have one call produce the test cases *with* their steps,
 instead of 1 parse call + N plan calls. It saves the repeated prompt boilerplate on the
-plan calls — but only **~15%** of the run, and it costs you:
+plan calls — from the table above the plan stage is ~40% of input tokens and most of
+that is the fixed instructions + action vocabulary resent 4×, so a merge might save
+very roughly **~10–15%** of the run (not measured — the merged prompt isn't built).
+And it costs you:
 
 - **coupling** — "what to test" and "how to test it in this UI" become one prompt; a
   change to the action vocabulary forces re-parsing
@@ -288,9 +338,9 @@ plan calls — but only **~15%** of the run, and it costs you:
   (matters once retry exists — see the reference branch)
 - `TestCase`s stop being a clean, cacheable, inspectable artifact
 
-The model swap is a bigger lever (2.4× vs 1.15×) with none of that. If call *count*
-still matters after the swap, the low-cost move is to **batch the plans** — one call for
-all cases' steps — which keeps parse and plan as separate prompts.
+The model swap is a bigger lever (~2.5× measured vs ~1.1× estimated) with none of that.
+If call *count* still matters after the swap, the low-cost move is to **batch the
+plans** — one call for all cases' steps — which keeps parse and plan as separate prompts.
 
 ### Other levers not taken
 

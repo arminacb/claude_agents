@@ -70,13 +70,18 @@ class Pipeline:
         ask: Ask,
         base_url: str,
         *,
+        parse_ask: Ask | None = None,
+        plan_ask: Ask | None = None,
+        judge_ask: Ask | None = None,
         reviewer: HumanReviewer | None = None,
         policy: ReviewPolicy = ReviewPolicy.WHEN_UNSURE,
         make_session: Callable[[], Session] = WebSession,
     ) -> None:
-        self._parser = RequirementsParser(ask)
-        self._planner = ActionPlanner(ask, base_url)
-        self._verifier = Verifier(OutcomeJudge(ask))
+        # One ask for all three stages by default; pass parse_ask/plan_ask/judge_ask to
+        # give a stage its own (e.g. a MeteredAsk that records that stage's cost).
+        self._parser = RequirementsParser(parse_ask or ask)
+        self._planner = ActionPlanner(plan_ask or ask, base_url)
+        self._verifier = Verifier(OutcomeJudge(judge_ask or ask))
         self._reviewer = reviewer or AutoReviewer()
         self._policy = policy
         self._make_session = make_session

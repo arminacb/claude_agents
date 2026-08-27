@@ -72,6 +72,30 @@ def test_think_runs_tool_then_returns_final_text_and_records_history(config: Con
     assert agent.messages[3]["content"] == final_response.content
 
 
+def test_think_accumulates_token_usage_across_api_calls(config: Config) -> None:
+    from types import SimpleNamespace
+
+    tool_use_response = MagicMock()
+    tool_use_response.stop_reason = "tool_use"
+    tool_use_response.content = [_tool_use_block("Calculator", {"expression": "2 + 2"})]
+    tool_use_response.usage = SimpleNamespace(input_tokens=100, output_tokens=30)
+
+    final_response = MagicMock()
+    final_response.stop_reason = "end_turn"
+    final_response.content = [_text_block("4")]
+    final_response.usage = SimpleNamespace(input_tokens=140, output_tokens=10)
+
+    tools = ToolRegistry([CalculatorTool()])
+    agent = Agent(client=MagicMock(), config=config, tools=tools)
+    agent._call_api = MagicMock(side_effect=[tool_use_response, final_response])
+
+    agent.think("what is 2 + 2?")
+
+    assert agent.usage.input_tokens == 240
+    assert agent.usage.output_tokens == 40
+    assert agent.usage.calls == 2
+
+
 def test_reset_clears_message_history(config: Config) -> None:
     agent = Agent(client=MagicMock(), config=config)
     agent._add_user_message("hi")

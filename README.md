@@ -55,7 +55,9 @@ verify (literal assertions + an LLM judge) → aggregate → human review → re
 Three of the stages call the model (parse, plan, judge); the rest is plain code wrapping
 them. The machine runs the whole thing unattended, then a single human-review pass
 resolves anything the verifier flagged. The demo tests the login at
-`the-internet.herokuapp.com` over plain HTTP and writes `report.md`. It takes ~30–60s and costs under 1¢ in API usage.
+`the-internet.herokuapp.com` over plain HTTP and writes `report.md`. It takes ~40–90s and
+costs about 1¢ in API usage (the run prints a per-stage cost table; one of the four demo
+requirements fails by design).
 
 ```bash
 python examples/lesson_3_acceptance_agent.py               # stop for input only when unsure (default)
