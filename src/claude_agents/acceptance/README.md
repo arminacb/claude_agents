@@ -169,6 +169,58 @@ inside the stages, which is what makes the whole thing testable offline:
 - **`HumanReviewer` Protocol** with `input_fn` on `ConsoleReviewer` — tests feed canned
   answers.
 
+## Cost
+
+Measured on the 3-requirement demo (tokens are per full run; prices per the
+[model table](https://docs.claude.com/en/docs/about-claude/models), cached in the
+`claude-api` skill):
+
+| stage | calls | model | in tok | out tok |
+| --- | --- | --- | --- | --- |
+| parse | 1 | `claude-haiku-4-5` | ~280 | ~310 |
+| plan  | 3 | `claude-haiku-4-5` | ~900 | ~560 |
+| judge | 3 | `claude-haiku-4-5` | ~1040 | ~200 |
+
+Around **0.75¢ per run**. On `claude-sonnet-5` with adaptive thinking (the previous
+setup) the same run was **~1.8¢** — so the small model is **~2.4× cheaper here, at
+identical results** (3/3 pass either way).
+
+### Why a small model for these three calls
+
+Parse, plan and judge are **structured-output** tasks — read some text, emit JSON in a
+fixed shape. That doesn't need a frontier model. And each call is already backstopped by
+ordinary code: the planner's output is validated against the `StepAction` enum, a bad
+plan is caught by the executor and the assertions, and the judge is only a *second*
+opinion sitting next to the deterministic checks — a disagreement escalates to a human
+either way. The design already treats the model as a component, not the authority, so it
+doesn't need to be the strongest one.
+
+Set with `ACCEPTANCE_MODEL` in `.env` (default `claude-haiku-4-5`).
+
+### Why not merge parse + plan into one call
+
+A reasonable-sounding cost idea: have one call produce the test cases *with* their steps,
+instead of 1 parse call + N plan calls. It saves the repeated prompt boilerplate on the
+plan calls — but only **~15%** of the run, and it costs you:
+
+- **coupling** — "what to test" and "how to test it in this UI" become one prompt; a
+  change to the action vocabulary forces re-parsing
+- **fragility** — one malformed step in case 3 can lose the whole batch, where today it
+  only loses that case
+- **re-plan granularity** — regenerating one bad plan means regenerating all of them
+  (matters once retry exists — see the reference branch)
+- `TestCase`s stop being a clean, cacheable, inspectable artifact
+
+The model swap is a bigger lever (2.4× vs 1.15×) with none of that. If call *count*
+still matters after the swap, the low-cost move is to **batch the plans** — one call for
+all cases' steps — which keeps parse and plan as separate prompts.
+
+### Other levers not taken
+
+- **Prompt-cache the parse call** — its input only changes when `requirements.md` does.
+- **Trim the judge's page-text budget** (2000 chars now) — irrelevant on this tiny site,
+  significant on a real one.
+
 ## Not included
 
 Deliberately left out to keep the pipeline's shape clear. A fuller version lives on the

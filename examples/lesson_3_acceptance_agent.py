@@ -15,6 +15,8 @@ the-internet.herokuapp.com over plain HTTP, prints a summary, writes report.md.
 from __future__ import annotations
 
 import argparse
+import os
+from dataclasses import replace
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -32,6 +34,11 @@ _HERE = Path(__file__).parent
 _REQUIREMENTS = _HERE / "acceptance_demo" / "requirements.md"
 _BASE_URL = "https://the-internet.herokuapp.com/login"
 
+# The three pipeline calls (parse / plan / judge) are structured-output tasks, not hard
+# reasoning - a small model does them well and ~2.4x cheaper. See the "Cost" section of
+# src/claude_agents/acceptance/README.md. Override with ACCEPTANCE_MODEL in .env.
+_PIPELINE_MODEL = os.environ.get("ACCEPTANCE_MODEL", "claude-haiku-4-5")
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -45,9 +52,12 @@ def main() -> None:
     config = Config.from_env()
     client = get_client(config)
 
+    # Small model, thinking off - these calls just emit JSON.
+    pipeline_config = replace(config, model=_PIPELINE_MODEL, adaptive_thinking=False)
+
     # This is the real "ask": a fresh, historyless Agent call per prompt.
     def ask(prompt: str) -> str:
-        return Agent(client, config).think(prompt)
+        return Agent(client, pipeline_config).think(prompt)
 
     pipeline = Pipeline(ask, _BASE_URL, reviewer=reviewer, policy=policy)
 
