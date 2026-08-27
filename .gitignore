@@ -40,3 +40,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Lesson 3 acceptance-run output
+/report.md

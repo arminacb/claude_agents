@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from claude_agents.acceptance.planner import Step, StepAction
-from claude_agents.acceptance.web_session import WebSession
+from claude_agents.acceptance.web_session import Session
 
 
 @dataclass
@@ -30,7 +30,7 @@ class Trace:
 
 
 class Executor:
-    def __init__(self, session: WebSession) -> None:
+    def __init__(self, session: Session) -> None:
         self._session = session
 
     def run(self, steps: list[Step]) -> Trace:

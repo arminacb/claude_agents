@@ -22,7 +22,7 @@ from claude_agents.acceptance.parser import Ask, RequirementsParser, TestCase
 from claude_agents.acceptance.planner import ActionPlanner, Step
 from claude_agents.acceptance.requirements_source import FileRequirementsSource
 from claude_agents.acceptance.verifier import OutcomeJudge, Outcome, Verdict, Verifier
-from claude_agents.acceptance.web_session import WebSession
+from claude_agents.acceptance.web_session import Session, WebSession
 
 _AUTO = AutoReviewer()  # used for cases the policy says not to review
 
@@ -66,7 +66,7 @@ class Pipeline:
         *,
         reviewer: HumanReviewer | None = None,
         policy: ReviewPolicy = ReviewPolicy.WHEN_UNSURE,
-        make_session: Callable[[], WebSession] = WebSession,
+        make_session: Callable[[], Session] = WebSession,
     ) -> None:
         self._parser = RequirementsParser(ask)
         self._planner = ActionPlanner(ask, base_url)

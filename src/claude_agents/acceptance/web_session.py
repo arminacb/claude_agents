@@ -15,6 +15,18 @@ import re
 import urllib.parse
 import urllib.request
 from http.cookiejar import CookieJar
+from typing import Protocol
+
+
+class Session(Protocol):
+    """ The five things the executor needs. WebSession is one implementation;
+        tests use a fake one. A Playwright wrapper would be another. """
+
+    def open(self, url: str) -> None: ...
+    def fill(self, target: str, value: str) -> None: ...
+    def click(self, target: str) -> None: ...
+    def page_text(self) -> str: ...
+    def current_url(self) -> str: ...
 
 
 class WebSession:
