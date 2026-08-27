@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 
 from anthropic import Anthropic
@@ -10,6 +9,7 @@ from anthropic import Anthropic
 from claude_agents.acceptance.requirements_source import RequirementsDoc
 from claude_agents.agents.base import Agent
 from claude_agents.config import Config
+from claude_agents.utils import extract_json
 
 
 @dataclass
@@ -37,22 +37,6 @@ Return ONLY the JSON array, nothing else.
 """
 
 
-def _extract_json(text: str):
-    """ Pull a JSON value out of a model reply, even if it's wrapped in prose or ``` fences. """
-    text = text.strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-
-    # Slice from the first '[' or '{' to the last ']' or '}' and try that.
-    start = min((i for i in (text.find("["), text.find("{")) if i != -1), default=-1)
-    end = max(text.rfind("]"), text.rfind("}"))
-    if start == -1 or end <= start:
-        raise ValueError(f"no JSON found in model reply: {text[:120]!r}")
-    return json.loads(text[start : end + 1])
-
-
 class RequirementsParser:
     def __init__(self, client: Anthropic, config: Config) -> None:
         self._client = client
@@ -62,7 +46,7 @@ class RequirementsParser:
         agent = Agent(self._client, self._config)  # fresh agent = no shared history
         reply = agent.think(_PROMPT.format(content=doc.content))
 
-        raw_cases = _extract_json(reply)
+        raw_cases = extract_json(reply)
         if not isinstance(raw_cases, list):
             raise ValueError(f"expected a JSON array of test cases, got {type(raw_cases).__name__}")
 
