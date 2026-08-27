@@ -87,6 +87,36 @@ def test_flagged_case_goes_to_the_console_reviewer_who_overrides(tmp_path):
     assert report.totals["overrides"] == 2
 
 
+def test_the_whole_run_finishes_before_any_review_happens(tmp_path):
+    log: list[str] = []
+
+    def ask(prompt: str) -> str:
+        if "REQUIREMENTS DOCUMENT" in prompt:
+            return json.dumps(_TWO_CASES)
+        if "TEST CASE" in prompt:
+            return json.dumps(_PLAN)
+        if "QA reviewer" in prompt:
+            log.append("verify")
+            return json.dumps({"verdict": "fail", "confidence": 0.9, "reason": "x"})
+        raise AssertionError(prompt)
+
+    def record(_prompt: str) -> str:
+        log.append("review")
+        return "a"
+
+    pipeline = Pipeline(
+        ask,
+        "https://site.test/login",
+        reviewer=ConsoleReviewer(input_fn=record, output_fn=lambda _m: None),
+        policy=ReviewPolicy.WHEN_UNSURE,
+        make_session=lambda: FakeSession({"*": "SECURE AREA"}),
+    )
+    pipeline.run(write_reqs(tmp_path))
+
+    # both cases verified, THEN both reviewed - not interleaved
+    assert log == ["verify", "verify", "review", "review"]
+
+
 def test_reports_render(tmp_path):
     pipeline = Pipeline(
         make_ask("pass"),

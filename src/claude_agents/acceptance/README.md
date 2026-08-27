@@ -12,14 +12,23 @@ requirements.md
   parse               RequirementsParser        ← LLM call
       │  list[TestCase]
       ▼
-  for each test case:
-      plan            ActionPlanner              ← LLM call    → list[Step]
+  for each test case:                                          ← machine runs the whole
+      plan            ActionPlanner              ← LLM call       run unattended
       execute         Executor + WebSession                    → Trace
       verify          Verifier (assertions + OutcomeJudge)     ← LLM call → Verdict
-      review          ConsoleReviewer / AutoReviewer           → Decision
       ▼
-  aggregate           RunReport                  → console summary + report.md
+  aggregate           RunReport
+      ▼
+  human review        ConsoleReviewer / AutoReviewer           → Decision per case
+      ▼
+  report              console summary + report.md
 ```
+
+**Forward-only.** There is no "the plan looks wrong, regenerate it" loop. A bad plan
+executes, produces a failing `Trace`, the verifier flags `needs_human`, and the one
+end-of-run review resolves it. The verify step is *after* execute — there's nothing to
+verify before there's an outcome. Both of these would change with an expensive executor;
+see [Architecture decisions](#architecture-decisions).
 
 ---
 
@@ -114,7 +123,7 @@ decision note: accepted without review
 python examples/lesson_3_acceptance_agent.py --review all
 ```
 
-`--review all` stops at every case and asks you to confirm:
+The run completes on its own first, then `--review all` walks you through every case:
 
 ```
 REVIEW  successful-login - Successful login with valid credentials
@@ -127,8 +136,9 @@ final url:    https://the-internet.herokuapp.com/secure
 ```
 
 Press `a` (or Enter) to accept, `p`/`f` to override. The default policy
-(`--review when_unsure`) only stops when the literal assertions and the model judge
-**disagree**, or the judge isn't confident — so on a clean run it never interrupts you.
+(`--review when_unsure`) only surfaces a case when the literal assertions and the model
+judge **disagree**, or the judge isn't confident — so on a clean run it asks you nothing.
+`--review none` skips review entirely (the machine verdict stands).
 
 ## Point it at your own requirements
 
@@ -154,8 +164,9 @@ driver (Playwright) would be for. See "Not included" below.
 | 3. plan | `planner.py` | One model call per case: `TestCase` → JSON steps → `list[Step]`. Every step's `action` is checked against the `StepAction` enum, so an invented action is rejected here, not mid-run. The base URL is injected so the model can't hallucinate it. |
 | 4. execute | `executor.py`, `web_session.py` | Runs the steps. `WebSession` is the HTTP driver behind a 5-method `Session` interface. A failed *interaction* stops the run; a failed *assertion* is recorded and the run continues. Output is a `Trace`. |
 | 5. verify | `verifier.py` | Combines the literal assertion results with a model judge (`{verdict, confidence, reason}`). If they agree confidently → done. If they disagree or the judge is unsure → keep the concrete verdict but set `needs_human`. A run that broke → `ERROR`, and the judge isn't consulted. |
-| 6. review | `human_review.py` | `needs_review(policy, verdict)` decides whether to ask a person. `ConsoleReviewer` asks; `AutoReviewer` accepts the machine verdict (unattended runs, tests). Output is a `Decision` that records who decided and whether they overrode. |
-| 7. report | `pipeline.py` | `Pipeline` wires stages 1–6 together; `RunReport` aggregates; `print_summary` / `to_markdown` render. |
+| — aggregate | `pipeline.py` | Every case's `CaseReport` (case, plan, trace, verdict — no decision yet) is collected into a `RunReport`. This is the point where the *machine's* work is finished. |
+| 6. review | `human_review.py` | One pass over the aggregated report. Per case, `needs_review(policy, verdict)` decides whether to ask a person; `ConsoleReviewer` asks, `AutoReviewer` accepts the machine verdict (unattended runs, tests). Each `Decision` records who decided and whether they overrode, and is attached to its `CaseReport`. |
+| 7. report | `pipeline.py` | `print_summary` / `to_markdown` render the reviewed `RunReport`. |
 
 ### The seams
 
@@ -168,6 +179,47 @@ inside the stages, which is what makes the whole thing testable offline:
   Playwright wrapper would be a third.
 - **`HumanReviewer` Protocol** with `input_fn` on `ConsoleReviewer` — tests feed canned
   answers.
+
+## Architecture decisions
+
+The reference flow we're working against:
+
+```
+fetch → parse into test cases → plan action sequence
+      → verify outcome (if ambiguous → back to parse/plan)
+      → execute in app → aggregate & report → human review
+```
+
+Ours matches it with two conscious edits:
+
+```
+fetch → parse → plan → execute → verify → aggregate & report → human review
+```
+
+**Verify runs after execute, not before.** "Verify *outcome*" needs an outcome, so it
+can't precede execution. A separate *pre-execution* check — "is this plan coherent / does
+it actually test the requirement / is it safe to run?" — is a real thing, but it earns
+its place only when execution is expensive (a real browser: slow, flaky, rate-limited) or
+has side effects (creates accounts, sends mail). Against a read-only HTTP login it saves
+nothing, so "is the plan any good?" is folded into the single post-execution verify: a
+bad plan just executes, fails, and gets flagged.
+
+**No feedback loop.** The pipeline is forward-only — it never regenerates a plan or a
+test case. Ambiguity (`needs_human`) is a flag the verifier sets and the end-of-run
+review resolves, not a trigger to loop back. A regenerate-on-ambiguity loop trades
+simplicity (loop bounds, an "ambiguous enough?" threshold, an infinite-loop guard) for a
+benefit that's only real when re-running is costly.
+
+**Human review is one pass at the end, over the assembled report** — not a per-case
+interruption during the run. The machine finishes the entire run on its own; then a
+person resolves the flagged cases in one sitting. `CaseReport.decision` is `None` until
+that pass. This keeps unattended runs (`--review none`, CI) genuinely unattended and fits
+a scheduled "run overnight, review the report in the morning" model. The trade-off: you
+can't watch a case get decided the moment it finishes.
+
+All three of these would be worth revisiting with the Playwright executor from the
+`lesson-3-reference` branch, where an execution is slow and flaky enough that catching a
+bad plan early, and retrying, both pay for themselves.
 
 ## Cost
 

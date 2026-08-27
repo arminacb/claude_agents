@@ -1,8 +1,10 @@
-""" Stage 7: run all six stages for every test case, then report.
+""" Stage 7: run the pipeline for every test case, aggregate, then review.
 
-    fetch  ->  parse  ->  (per case:  plan -> execute -> verify -> review)  ->  report
+    fetch -> parse -> ( per case:  plan -> execute -> verify ) -> aggregate -> human review
 
-Each case gets a fresh WebSession, so one case's login cookie can't leak into the next.
+The machine finishes the whole run on its own; the human comes in once, at the end, over
+the assembled report. Each case gets a fresh WebSession so one case's login cookie can't
+leak into the next.
 """
 
 from __future__ import annotations
@@ -33,11 +35,12 @@ class CaseReport:
     steps: list[Step]
     trace: Trace
     verdict: Verdict
-    decision: Decision
+    decision: Decision | None = None  # attached by the review pass, after aggregation
 
     @property
     def outcome(self) -> Outcome:
-        return self.decision.outcome
+        # before review, the machine verdict stands in
+        return self.decision.outcome if self.decision else self.verdict.outcome
 
 
 @dataclass
@@ -50,7 +53,7 @@ class RunReport:
         counts = {o.value: 0 for o in Outcome}
         for case in self.cases:
             counts[case.outcome.value] += 1
-        counts["overrides"] = sum(1 for c in self.cases if c.decision.overrode)
+        counts["overrides"] = sum(1 for c in self.cases if c.decision and c.decision.overrode)
         return counts
 
     @property
@@ -78,17 +81,22 @@ class Pipeline:
     def run(self, source: FileRequirementsSource) -> RunReport:
         doc = source.fetch()
         cases = self._parser.parse(doc)
-        return RunReport(doc.source_id, [self._run_case(c) for c in cases])
+
+        report = RunReport(doc.source_id, [self._run_case(c) for c in cases])
+
+        self._review(report)  # one human pass over the finished run
+        return report
 
     def _run_case(self, case: TestCase) -> CaseReport:
         steps = self._planner.plan(case)
         trace = Executor(self._make_session()).run(steps)
         verdict = self._verifier.verify(case, trace)
+        return CaseReport(case, steps, trace, verdict)
 
-        reviewer = self._reviewer if needs_review(self._policy, verdict) else _AUTO
-        decision = reviewer.review(case, trace, verdict)
-
-        return CaseReport(case, steps, trace, verdict, decision)
+    def _review(self, report: RunReport) -> None:
+        for c in report.cases:
+            reviewer = self._reviewer if needs_review(self._policy, c.verdict) else _AUTO
+            c.decision = reviewer.review(c.case, c.trace, c.verdict)
 
 
 # --- rendering ----------------------------------------------------------
@@ -120,7 +128,7 @@ def to_markdown(report: RunReport) -> str:
         "| --- | --- | --- |",
     ]
     for c in report.cases:
-        by = c.decision.by + (" (override)" if c.decision.overrode else "")
+        by = c.decision.by + (" (override)" if c.decision.overrode else "") if c.decision else "-"
         lines.append(f"| {c.case.id} - {c.case.title} | {c.outcome.value} | {by} |")
 
     for c in report.cases:
@@ -132,6 +140,6 @@ def to_markdown(report: RunReport) -> str:
         if c.verdict.judge:
             j = c.verdict.judge
             lines += ["", f"judge: {j.verdict.value} ({j.confidence:.0%}) - {j.reason}"]
-        if c.decision.note:
+        if c.decision and c.decision.note:
             lines.append(f"decision note: {c.decision.note}")
     return "\n".join(lines) + "\n"

@@ -25,12 +25,13 @@ test them, and reports:
 
 ```
 fetch → parse into test cases → plan browser steps → execute →
-verify (literal assertions + an LLM judge) → human review (only when unsure) → report
+verify (literal assertions + an LLM judge) → aggregate → human review → report
 ```
 
-Three of the seven stages call the model (parse, plan, judge); the rest is plain code
-wrapping them. The demo tests the login at `the-internet.herokuapp.com` over plain HTTP
-and writes `report.md`.
+Three of the stages call the model (parse, plan, judge); the rest is plain code wrapping
+them. The machine runs the whole thing unattended, then a single human-review pass
+resolves anything the verifier flagged. The demo tests the login at
+`the-internet.herokuapp.com` over plain HTTP and writes `report.md`.
 
 ```bash
 python examples/lesson_3_acceptance_agent.py --review none   # never stop for input
